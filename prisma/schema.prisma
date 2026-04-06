@@ -1,0 +1,684 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Auth & Multi-Tenancy ─────────────────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  passwordHash  String?
+  image         String?
+  googleId      String?   @unique
+  emailVerified DateTime?
+  lastLoginAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  memberships WorkspaceMember[]
+  accounts    Account[]
+  sessions    Session[]
+  approvals   ApprovalRequest[] @relation("approver")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ─── Workspace (Multi-Store for Agencies) ─────────────────────
+
+model Workspace {
+  id               String   @id @default(cuid())
+  name             String
+  slug             String   @unique
+  // Shopify
+  shopifyDomain    String?  @unique
+  shopifyToken     String?  // AES-256 encrypted
+  shopifyScopes    String?
+  // Meta
+  metaAdAccountId  String?
+  metaAccessToken  String?  // AES-256 encrypted
+  metaTokenExpiry  DateTime?
+  metaPageId       String?
+  metaPixelId      String?
+  // Agent
+  agentEnabled     Boolean  @default(false)
+  agentPaused      Boolean  @default(false)
+  approvalMode     Boolean  @default(false)  // Task 97: suggest+approve vs full auto
+  timezone         String   @default("America/New_York")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  members          WorkspaceMember[]
+  subscription     Subscription?
+  products         Product[]
+  orders           Order[]
+  campaigns        Campaign[]
+  adSets           AdSet[]
+  ads              Ad[]
+  variants         AdVariant[]
+  decisions        AgentDecision[]
+  fatigueEvents    FatigueEvent[]
+  audiences        Audience[]
+  budgetRules      BudgetConfig?
+  activityLog      ActivityLog[]
+  metricSnapshots  MetricSnapshot[]
+  attributionEvents AttributionEvent[]
+  webhookEvents    WebhookEvent[]
+  usageRecords     UsageRecord[]
+}
+
+model WorkspaceMember {
+  id          String   @id @default(cuid())
+  userId      String
+  workspaceId String
+  role        MemberRole @default(MEMBER)
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdAt   DateTime   @default(now())
+
+  @@unique([userId, workspaceId])
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+// ─── Billing (Stripe) ─────────────────────────────────────────
+
+model Subscription {
+  id                 String   @id @default(cuid())
+  workspaceId        String   @unique
+  workspace          Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  stripeCustomerId   String?
+  stripeSubId        String?  @unique
+  stripePriceId      String?
+  plan               Plan     @default(STARTER)
+  status             SubStatus @default(TRIALING)
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  trialEndsAt        DateTime?
+  cancelAtPeriodEnd  Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+enum Plan {
+  STARTER     // $299/mo
+  GROWTH      // $799/mo
+  SCALE       // % of ad spend
+}
+
+enum SubStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  PAUSED
+}
+
+model UsageRecord {
+  id          String   @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  month       String   // "2026-04"
+  adSpend     Decimal  @db.Decimal(12, 2) @default(0)
+  revenue     Decimal  @db.Decimal(12, 2) @default(0)
+  variantsGen Int      @default(0)
+  apiCalls    Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([workspaceId, month])
+}
+
+// ─── Shopify Data ─────────────────────────────────────────────
+
+model Product {
+  id               String   @id @default(cuid())
+  workspaceId      String
+  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  shopifyId        String
+  title            String
+  description      String?
+  handle           String
+  imageUrls        String[]
+  price            Decimal  @db.Decimal(10, 2)
+  compareAtPrice   Decimal? @db.Decimal(10, 2)
+  costPerItem      Decimal? @db.Decimal(10, 2) // Task 74: COGS for margin calc
+  status           String   @default("active")
+  productType      String?
+  vendor           String?
+  tags             String[]
+  inventoryCount   Int?
+  metaCatalogId    String?  // Task 19: synced to Meta Catalog
+  syncedAt         DateTime
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  variants         AdVariant[]
+  orderItems       OrderItem[]
+
+  @@unique([workspaceId, shopifyId])
+  @@index([workspaceId, status])
+}
+
+model Order {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  shopifyId       String
+  orderNumber     String
+  totalPrice      Decimal  @db.Decimal(10, 2)
+  subtotalPrice   Decimal  @db.Decimal(10, 2)
+  totalCost       Decimal? @db.Decimal(10, 2) // COGS total
+  currency        String   @default("USD")
+  financialStatus String
+  // UTM Attribution (Task 13, 72)
+  referringSource String?
+  utmSource       String?
+  utmMedium       String?
+  utmCampaign     String?
+  utmContent      String?
+  utmTerm         String?
+  fbclid          String?  // Task 16: Facebook click ID
+  // Customer
+  customerEmail   String?
+  customerId      String?
+  isNewCustomer   Boolean  @default(true) // Task 76
+  orderDate       DateTime
+  syncedAt        DateTime
+  createdAt       DateTime @default(now())
+
+  items           OrderItem[]
+  attributions    AttributionEvent[]
+
+  @@unique([workspaceId, shopifyId])
+  @@index([workspaceId, orderDate])
+  @@index([fbclid])
+  @@index([customerEmail])
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id])
+  title     String
+  quantity  Int
+  price     Decimal @db.Decimal(10, 2)
+  cost      Decimal? @db.Decimal(10, 2) // per-item COGS
+}
+
+// ─── Attribution (Tasks 15-18, 72-77) ─────────────────────────
+
+model AttributionEvent {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  orderId       String?
+  order         Order?   @relation(fields: [orderId], references: [id])
+  // Source matching
+  fbclid        String?
+  metaAdId      String?
+  metaAdSetId   String?
+  metaCampaignId String?
+  variantId     String?
+  variant       AdVariant? @relation(fields: [variantId], references: [id])
+  // Attribution model
+  model         AttributionModel @default(LAST_CLICK)
+  touchType     TouchType
+  // Revenue
+  revenue       Decimal  @db.Decimal(10, 2)
+  cost          Decimal? @db.Decimal(10, 2)
+  margin        Decimal? @db.Decimal(10, 2) // Task 74: revenue - COGS
+  // Timing
+  clickTime     DateTime?
+  conversionTime DateTime
+  createdAt     DateTime @default(now())
+
+  @@index([workspaceId, metaCampaignId])
+  @@index([workspaceId, variantId])
+  @@index([fbclid])
+}
+
+enum AttributionModel {
+  FIRST_CLICK
+  LAST_CLICK
+  LINEAR
+  VIEW_THROUGH
+}
+
+enum TouchType {
+  CLICK
+  VIEW
+  DIRECT
+}
+
+// ─── Meta Ads Structure ───────────────────────────────────────
+
+model Campaign {
+  id              String         @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  metaId          String?
+  name            String
+  objective       String         @default("OUTCOME_SALES")
+  status          CampaignStatus @default(DRAFT)
+  dailyBudget     Decimal        @db.Decimal(10, 2)
+  lifetimeBudget  Decimal?       @db.Decimal(10, 2)
+  spendToday      Decimal        @db.Decimal(10, 2) @default(0)
+  isDCO           Boolean        @default(false) // Task 28
+  // Dayparting (Task 78)
+  daypartingEnabled Boolean      @default(false)
+  daypartingSchedule Json?       // { "0": [6,23], "1": [6,23], ... } hours active per day
+  startDate       DateTime?
+  endDate         DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  adSets          AdSet[]
+
+  @@index([workspaceId, status])
+}
+
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ERROR
+  ARCHIVED
+}
+
+model AdSet {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  campaignId      String
+  campaign        Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  metaId          String?
+  name            String
+  dailyBudget     Decimal  @db.Decimal(10, 2)
+  targetingJson   Json     @default("{}")
+  placementJson   Json     @default("{}")
+  bidStrategy     String   @default("LOWEST_COST")
+  optimizationGoal String  @default("OFFSITE_CONVERSIONS")
+  audienceId      String?
+  audience        Audience? @relation(fields: [audienceId], references: [id])
+  status          String   @default("ACTIVE")
+  // Audience insights (Task 31, 64)
+  insightsJson    Json?    // breakdown by age, gender, placement, device
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  ads             Ad[]
+
+  @@index([campaignId])
+  @@index([workspaceId])
+}
+
+model Ad {
+  id          String   @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  adSetId     String
+  adSet       AdSet    @relation(fields: [adSetId], references: [id], onDelete: Cascade)
+  metaId      String?
+  variantId   String
+  variant     AdVariant @relation(fields: [variantId], references: [id])
+  name        String
+  status      String   @default("ACTIVE")
+  // Meta insights cached
+  frequency   Float?   // Task 57
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  metrics     MetricSnapshot[]
+
+  @@index([adSetId])
+  @@index([variantId])
+}
+
+// ─── AI-Generated Variants (Tasks 33-41) ──────────────────────
+
+model AdVariant {
+  id             String        @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  // Copy
+  headline       String
+  primaryText    String
+  description    String?
+  callToAction   String        @default("SHOP_NOW")
+  // Creative metadata
+  angle          CopyAngle     // Task 34: 8 psychological angles
+  tone           String?
+  targetDemographic String?    // Task 39: e.g. "25-34_female"
+  hookType       String?
+  imageUrl       String?
+  imageBriefJson Json?         // Task 41: AI creative brief
+  generationId   String
+  // Scoring (Task 37)
+  predictedCTR   Float?        // pre-deployment CTR prediction
+  copyScore      Float?        // logistic regression score 0-1
+  // Bandit state (Tasks 42-55)
+  alphaParam     Float         @default(1)  // Beta distribution alpha (successes + 1)
+  betaParam      Float         @default(1)  // Beta distribution beta (failures + 1)
+  budgetShare    Float?        // current % of campaign budget
+  consecutiveLowROAS Int       @default(0)  // Task 49: counter
+  isWinner       Boolean       @default(false) // Task 50
+  // Aggregate metrics
+  impressions    Int           @default(0)
+  clicks         Int           @default(0)
+  conversions    Int           @default(0)
+  spend          Decimal       @db.Decimal(10, 2) @default(0)
+  revenue        Decimal       @db.Decimal(10, 2) @default(0)
+  // Fatigue tracking (Tasks 57-63)
+  ctr7dTrend     Float[]       // Task 58: rolling 7-day CTR values
+  fatigueScore   Float?        // predicted days until fatigue
+  isFatigued     Boolean       @default(false)
+  status         VariantStatus @default(PENDING)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  ads            Ad[]
+  attributions   AttributionEvent[]
+
+  @@index([workspaceId, productId])
+  @@index([status])
+  @@index([angle])
+  @@index([isWinner])
+}
+
+enum CopyAngle {
+  PAIN_POINT
+  SOCIAL_PROOF
+  FOMO
+  URGENCY
+  BENEFIT_LED
+  CURIOSITY_GAP
+  AUTHORITY
+  TRANSFORMATION
+}
+
+enum VariantStatus {
+  PENDING
+  SCORING       // being scored by CTR predictor
+  APPROVED
+  ACTIVE
+  PAUSED
+  WINNER
+  FATIGUED
+  KILLED
+  ARCHIVED
+}
+
+// ─── Performance Metrics (Task 24) ────────────────────────────
+
+model MetricSnapshot {
+  id          String   @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  adId        String?
+  ad          Ad?      @relation(fields: [adId], references: [id], onDelete: Cascade)
+  metaAdId    String?
+  metaAdSetId String?
+  metaCampaignId String?
+  date        DateTime @db.Date
+  hour        Int?
+  impressions Int      @default(0)
+  reach       Int      @default(0)
+  clicks      Int      @default(0)
+  spend       Decimal  @db.Decimal(10, 2) @default(0)
+  conversions Int      @default(0)
+  revenue     Decimal  @db.Decimal(10, 2) @default(0)
+  addToCarts  Int      @default(0)
+  purchases   Int      @default(0)
+  frequency   Float?
+  ctr         Float?
+  cpc         Decimal? @db.Decimal(10, 4)
+  cpa         Decimal? @db.Decimal(10, 2)
+  roas        Float?
+  // Audience breakdown (Task 64)
+  ageGenderJson Json?  // { "25-34_male": { impressions, clicks, spend, conversions } }
+  placementJson Json?
+  deviceJson    Json?
+  fetchedAt   DateTime @default(now())
+
+  @@unique([adId, date, hour])
+  @@index([workspaceId, date])
+  @@index([metaCampaignId, date])
+}
+
+// ─── Agent Decision Log (Task 52-53) ──────────────────────────
+
+model AgentDecision {
+  id           String       @id @default(cuid())
+  workspaceId  String
+  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  decisionType DecisionType
+  severity     Severity     @default(INFO)
+  // What changed
+  entityType   String       // Campaign, AdSet, Ad, AdVariant
+  entityId     String
+  // Human-readable explanation (Task 53)
+  reason       String       // e.g. "Paused V3 — ROAS 0.4x for 3 cycles, reallocated $84/day to V1 (ROAS 3.2x)"
+  detailsJson  Json?        // full context: before/after metrics
+  // Rollback support (Task 96)
+  previousState Json?       // snapshot of entity before change
+  isRolledBack Boolean      @default(false)
+  rolledBackAt DateTime?
+  // Approval (Task 97)
+  requiresApproval Boolean  @default(false)
+  approvalStatus   ApprovalStatus? @default(PENDING)
+  approvedBy       String?
+  approvedAt       DateTime?
+  createdAt    DateTime     @default(now())
+
+  approvalRequests ApprovalRequest[]
+
+  @@index([workspaceId, createdAt])
+  @@index([entityType, entityId])
+  @@index([approvalStatus])
+}
+
+enum DecisionType {
+  BUDGET_REALLOCATED
+  VARIANT_PAUSED
+  VARIANT_KILLED
+  VARIANT_WINNER
+  FATIGUE_DETECTED
+  FATIGUE_REFRESHED
+  AUDIENCE_CREATED
+  AUDIENCE_EXCLUDED
+  DAYPARTING_ENABLED
+  ANOMALY_DETECTED
+  CAMPAIGN_PAUSED
+  SPEND_CAP_HIT
+  APPROVAL_REQUESTED
+}
+
+enum Severity {
+  DEBUG
+  INFO
+  WARNING
+  ERROR
+  CRITICAL
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  AUTO_APPROVED
+  EXPIRED
+}
+
+model ApprovalRequest {
+  id          String        @id @default(cuid())
+  decisionId  String
+  decision    AgentDecision @relation(fields: [decisionId], references: [id], onDelete: Cascade)
+  approverId  String?
+  approver    User?         @relation("approver", fields: [approverId], references: [id])
+  status      ApprovalStatus @default(PENDING)
+  comment     String?
+  createdAt   DateTime      @default(now())
+  resolvedAt  DateTime?
+
+  @@index([status])
+}
+
+// ─── Fatigue Events (Tasks 57-63) ─────────────────────────────
+
+model FatigueEvent {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  variantId       String
+  // Before state
+  frequencyBefore Float
+  ctrBefore       Float
+  ctrTrend        Float[]  // 7-day CTR values
+  // After state
+  newVariantIds   String[] // IDs of replacement variants
+  // Forecast (Task 63)
+  predictedFatigueDays Float? // estimated days until fatigue
+  detectedAt      DateTime @default(now())
+
+  @@index([workspaceId, detectedAt])
+}
+
+// ─── Audiences (Tasks 64-71) ──────────────────────────────────
+
+model Audience {
+  id             String       @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  metaId         String?
+  name           String
+  type           AudienceType
+  description    String?
+  size           Int?
+  // Performance
+  roas           Float?
+  cpa            Decimal?     @db.Decimal(10, 2)
+  // Overlap detection (Task 68)
+  overlapsWith   String[]     // IDs of overlapping audiences
+  overlapPct     Float?       // % overlap with worst offender
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  adSets         AdSet[]
+
+  @@index([workspaceId, type])
+}
+
+enum AudienceType {
+  LOOKALIKE
+  RETARGETING_VISITORS
+  RETARGETING_ATC
+  RETARGETING_CHECKOUT
+  CUSTOM
+  INTEREST
+  BROAD
+}
+
+// ─── Budget Controls (Tasks 93-97) ────────────────────────────
+
+model BudgetConfig {
+  id                    String   @id @default(cuid())
+  workspaceId           String   @unique
+  workspace             Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  // Hard caps (Task 93)
+  maxDailySpend         Decimal  @db.Decimal(10, 2) @default(1000)
+  maxVariantBudgetPct   Float    @default(0.6) // Task 48: no variant > 60%
+  minVariantBudgetPct   Float    @default(0.05) // Task 48: no variant < 5%
+  // Anomaly detection (Task 94)
+  anomalyMultiplier     Float    @default(2.0)
+  // Kill switch state (Task 95)
+  killSwitchActive      Boolean  @default(false)
+  killSwitchActivatedAt DateTime?
+  // Approval thresholds (Task 97)
+  approvalThreshold     Decimal? @db.Decimal(10, 2) // changes above this $ need approval
+  // Bandit config
+  minImpressionsForBandit Int    @default(50) // Task 54
+  banditIntervalMinutes Int      @default(60) // Task 44
+  winnerThresholdROAS   Float    @default(3.5) // Task 50
+  killThresholdROAS     Float    @default(0.5) // Task 49
+  killAfterCycles       Int      @default(3)   // Task 49
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+// ─── Activity Log ─────────────────────────────────────────────
+
+model ActivityLog {
+  id          String   @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor       String
+  action      String
+  severity    Severity @default(INFO)
+  entityType  String?
+  entityId    String?
+  details     Json?
+  createdAt   DateTime @default(now())
+
+  @@index([workspaceId, createdAt])
+}
+
+model WebhookEvent {
+  id          String   @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  source      String
+  topic       String
+  payload     Json
+  processed   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@index([workspaceId, processed])
+}

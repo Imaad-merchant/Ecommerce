@@ -1,156 +1,147 @@
-# AdPilot — AI Ad Optimization Agent
+# ADLOOP — Autonomous Ad Optimization SaaS
 
-A headless AI agent that connects to your Shopify store and Meta Ads account. It automatically generates thousands of ad variations, tests them, and reallocates budget based on ROI — 24/7.
+A full-stack headless AI agent that connects to Shopify + Meta Ads, generates thousands of ad variations, tests them with Thompson Sampling, and reallocates budget based on ROAS — 24/7, fully autonomously.
+
+## Zero-Competitor Features
+
+| Feature | Description | Why It Matters |
+|---------|-------------|----------------|
+| **Pre-deployment copy scoring** | Logistic regression predicts CTR before spending a dollar | Eliminates wasted spend on bad copy |
+| **Per-audience copy generation** | Different angles for 25-34 female vs 45-54 male | Competitors generate one copy set for everyone |
+| **Autonomous fatigue detection + refresh** | Detects frequency/CTR decay → auto-generates fresh variants | Fully hands-off creative cycle |
+| **Agent explainability log** | Every decision has a reason string | Merchants see WHY, not just what |
+| **Margin-adjusted ROAS** | COGS-aware profit view | True profit, not just revenue ROAS |
+| **Approval mode** | "Full auto" vs "suggest + approve" toggle | Enterprise-safe autonomous agent |
+| **Audience overlap detection** | Warns when ad sets compete in Meta's auction | Stops internal bidding wars |
+| **LTV per campaign** | 90-day customer value by acquisition source | Shows which campaigns acquire best customers |
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────┐
-│                  AdPilot Agent                    │
-│                                                   │
-│  ┌──────────┐  ┌──────────┐  ┌──────────────┐   │
-│  │ Shopify   │  │ Meta Ads │  │ Claude AI    │   │
-│  │ Sync      │  │ Manager  │  │ Copy Engine  │   │
-│  └─────┬────┘  └─────┬────┘  └──────┬───────┘   │
-│        │             │              │             │
-│  ┌─────▼─────────────▼──────────────▼───────┐    │
-│  │         Budget Optimizer                  │    │
-│  │   (Thompson Sampling + Rules Engine)      │    │
-│  └─────────────────┬────────────────────────┘    │
-│                    │                              │
-│  ┌─────────────────▼────────────────────────┐    │
-│  │         Anomaly Detector                  │    │
-│  │   (3-layer safety: caps + rules + stats)  │    │
-│  └──────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────┐
+│                         ADLOOP Agent                            │
+│                                                                 │
+│  ┌──────────────┐  ┌──────────────┐  ┌───────────────────────┐ │
+│  │ Shopify Sync │  │ Meta Ads API │  │ Claude AI             │ │
+│  │ Products     │  │ Campaigns    │  │ 8 angles × 4 variants │ │
+│  │ Orders       │  │ Insights     │  │ Per-audience copy     │ │
+│  │ Webhooks     │  │ DCO          │  │ Copy scoring (LR)     │ │
+│  │ Revenue      │  │ Audiences    │  │ Creative briefs       │ │
+│  └──────┬───────┘  └──────┬───────┘  └───────────┬───────────┘ │
+│         │                 │                       │             │
+│  ┌──────▼─────────────────▼───────────────────────▼──────────┐  │
+│  │              Thompson Sampling Bandit                      │  │
+│  │  Beta(α,β) per variant → posterior sampling → budget share │  │
+│  │  Constraints: 5% floor, 60% ceiling, N≥50 min impressions │  │
+│  │  ROAS < 0.5 × 3 cycles → KILL   |   ROAS > 3.5 → WINNER │  │
+│  └──────────────────────────┬────────────────────────────────┘  │
+│                             │                                   │
+│  ┌──────────────────────────▼────────────────────────────────┐  │
+│  │                   Safety Layer                             │  │
+│  │  Hard spend cap │ Anomaly detector │ Kill switch           │  │
+│  │  Approval mode  │ Rollback support │ Explainability log    │  │
+│  └────────────────────────────────────────────────────────────┘  │
+│                                                                 │
+│  ┌────────────────────────────────────────────────────────────┐  │
+│  │                Fatigue Detection                           │  │
+│  │  Frequency > 3.5 + CTR decline > 15% → auto-refresh       │  │
+│  │  Forecast: "Est. fatigue in N days" via trend regression   │  │
+│  └────────────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────┘
 ```
-
-## What It Does
-
-1. **Syncs your Shopify catalog** — Products, orders, revenue data refreshed every 15 min
-2. **Generates ad variations with AI** — Claude creates diverse ad copy with different angles, tones, hooks
-3. **Publishes to Meta Ads** — Creates campaigns, ad sets, and ads automatically
-4. **Collects performance data** — Impressions, clicks, conversions, ROAS tracked hourly
-5. **Optimizes budgets autonomously** — Shifts money to winners, starves losers every 4 hours
-6. **Detects anomalies** — Auto-pauses runaway spend, CTR drops, zero-conversion ad sets
 
 ## Tech Stack
 
-- **Next.js 14** (App Router) — Dashboard + API
-- **PostgreSQL + Prisma** — Data layer
-- **Redis + BullMQ** — Job queues for 24/7 background workers
-- **Claude API** — Ad copy generation via structured output
-- **Shopify GraphQL Admin API** — Product/order sync
-- **Meta Marketing API** — Campaign management
-- **Turborepo** — Monorepo management
-- **Tailwind CSS** — Dashboard UI
+- **Next.js 14** (App Router) — Dashboard + API routes
+- **TypeScript** — Full type safety
+- **Tailwind CSS** — Responsive dashboard UI
+- **Prisma + PostgreSQL** — 25+ models, full relational schema
+- **Redis + BullMQ** — 9 background job queues
+- **Stripe** — 3-tier billing ($299 / $799 / % of spend)
+- **Claude API** — Ad copy generation with structured output
+- **Shopify Admin API** — Product/order sync, webhooks, Conversions API
+- **Meta Marketing API v19.0** — Campaign management, DCO, audiences, insights
+- **jstat** — Statistical testing (chi-square significance)
+- **NextAuth.js** — Google OAuth + credentials auth
 
 ## Quick Start
 
 ```bash
-# 1. Clone and install
-git clone https://github.com/Imaad-merchant/Ecommerce.git
-cd Ecommerce
+git clone <repo>
+cd adloop
 npm install
-
-# 2. Start PostgreSQL + Redis
-docker compose up -d
-
-# 3. Configure environment
-cp .env.example .env
-# Edit .env with your API keys
-
-# 4. Run database migrations
-npm run db:migrate
-
-# 5. Start the dashboard
-cd apps/web && npm run dev
-
-# 6. Start background workers (separate terminal)
-npm run workers
+docker compose up -d          # PostgreSQL + Redis
+cp .env.example .env          # Configure API keys
+npx prisma migrate dev        # Run migrations
+npm run dev                   # Dashboard on :3001
+npm run workers               # Background jobs (separate terminal)
 ```
 
-## Project Structure
+## Background Workers (9 queues)
 
-```
-├── apps/
-│   ├── web/              # Next.js 14 dashboard + API routes
-│   │   ├── app/          # App Router pages
-│   │   ├── components/   # React components
-│   │   └── lib/          # Auth, API utilities
-│   └── workers/          # BullMQ background workers
-│       └── src/workers/  # 6 specialized workers
-├── packages/
-│   ├── db/               # Prisma schema (15 models)
-│   ├── services/         # Core business logic
-│   │   ├── shopify/      # Shopify API integration
-│   │   ├── meta/         # Meta Ads API integration
-│   │   ├── ai/           # Claude-powered ad generation
-│   │   └── optimizer/    # Budget allocation algorithm
-│   ├── config/           # Environment validation
-│   └── types/            # Shared TypeScript types
-└── docker-compose.yml    # PostgreSQL + Redis
-```
+| Worker | Frequency | Task |
+|--------|-----------|------|
+| shopify-sync | 15 min | Sync products + orders with UTM/fbclid |
+| meta-insights | 15 min | Pull ad performance + audience breakdowns |
+| bandit-allocation | 60 min | Thompson Sampling budget reallocation |
+| fatigue-detection | 6 hours | Check frequency/CTR decay, auto-refresh |
+| anomaly-detection | 15 min | Spend spike detection (>2x normal) |
+| product-catalog-sync | Daily | Sync Shopify catalog to Meta |
+| copy-refresh | On-demand | Generate fresh variants for fatigued ads |
+| daily-digest | Daily 8am | Email: spend, ROAS, winners, kills |
+| usage-metering | Hourly | Track ad spend per workspace |
 
-## Key Features
-
-### AI Ad Generation
-- Generates ad copy using Claude with structured output (tool_use)
-- 10+ advertising angles: benefit, price, social proof, urgency, lifestyle, etc.
-- 7 tones: professional, casual, luxury, playful, direct, empathetic, authoritative
-- 7 hook types: question, statistic, bold claim, story, pain point, social proof, curiosity gap
-- Past performance data fed back to improve future generations
-
-### Budget Optimizer
-- **Thompson Sampling** for exploration vs exploitation balance
-- New ads get fair exposure; proven performers get more budget
-- Composite scoring: weighted ROAS (40%) + CPA (30%) + CTR (20%) + Recency (10%)
-- Guardrail-constrained: max shift %, min/max budgets, approval thresholds
-
-### 3-Layer Safety System
-1. **Guardrail hard caps** — Max daily spend, max budget per ad set, min active ads
-2. **Rules engine** — User-defined automation rules (if ROAS < 1x → pause)
-3. **Anomaly detector** — Statistical detection of spend spikes, CTR drops, zero conversions
-
-### Dashboard
-- Real-time KPIs: spend, revenue, ROAS, active variations
-- Campaign management with ad set drill-down
-- Ad variation gallery with score badges and performance metrics
-- Budget allocation visualization
-- Complete activity log / audit trail
-- Guardrail configuration UI
-- Shopify + Meta OAuth integration settings
-
-## Background Workers
-
-| Worker | Frequency | Purpose |
-|--------|-----------|---------|
-| `shopify-sync` | 15 min | Sync products + orders |
-| `meta-sync` | 30 min | Pull ad performance insights |
-| `ad-generation` | Daily 6 AM | Generate new ad variations |
-| `budget-optimization` | 4 hours | Reallocate budgets by score |
-| `performance-collection` | 1 hour | Hourly metrics snapshots |
-| `anomaly-detection` | 15 min | Detect spend/CTR anomalies |
-
-## API Routes
+## API Routes (19 endpoints)
 
 | Route | Method | Purpose |
 |-------|--------|---------|
-| `/api/campaigns` | GET, POST | List/create campaigns |
-| `/api/ads/generate` | POST | Trigger AI ad generation |
-| `/api/budget` | GET, PUT | Budget rules + guardrails |
-| `/api/agent/status` | GET | Agent health and metrics |
+| `/api/campaigns` | GET, POST | List/create campaigns (including DCO) |
+| `/api/campaigns/[id]` | GET, PATCH, DELETE | Campaign CRUD |
+| `/api/variants/generate` | POST | Trigger AI variant generation |
+| `/api/agent/status` | GET | Agent health monitor |
 | `/api/agent/pause` | POST | Emergency kill switch |
-| `/api/analytics` | GET | Aggregated performance data |
-| `/api/products` | GET | Synced Shopify catalog |
-| `/api/activity` | GET | Paginated decision log |
+| `/api/agent/decisions` | GET | Paginated decision log |
+| `/api/agent/approve` | POST | Approve/reject pending decisions |
 | `/api/shopify/connect` | POST | Initiate Shopify OAuth |
+| `/api/shopify/callback` | GET | Handle OAuth callback |
+| `/api/shopify/webhooks` | POST | Order create/update webhooks |
 | `/api/meta/connect` | POST | Initiate Meta OAuth |
+| `/api/meta/callback` | GET | Handle Meta OAuth callback |
+| `/api/meta/conversions` | POST | Server-side Conversions API relay |
+| `/api/billing/checkout` | POST | Stripe checkout session |
+| `/api/billing/webhook` | POST | Stripe webhook handler |
+| `/api/analytics` | GET | Full analytics with attribution models |
+| `/api/audiences` | GET, POST | Audience management |
+| `/api/export` | GET | CSV/PDF report export |
+| `/api/sse` | GET | Server-Sent Events for live updates |
 
-## Environment Variables
+## Dashboard Pages (14 pages)
 
-See `.env.example` for all required configuration.
+- **Overview** — Live ROAS, spend, revenue, active variants, agent decision feed, fatigue alerts
+- **Campaigns** — Table with DCO/dayparting badges, campaign builder wizard
+- **Variants** — Card grid with copy preview, angle badge, score, ROAS, budget bar, sparkline
+- **Audiences** — Audience manager with overlap warnings, create lookalike/retargeting
+- **Attribution** — First/Last/Linear model toggle, margin-adjusted ROAS, LTV per campaign
+- **Fatigue Monitor** — Variants sorted by urgency, CTR trend, estimated fatigue date, refresh button
+- **Agent Log** — Full decision history with reason strings, severity, rollback, approval status
+- **Creative Library** — All generated variants by product with performance history
+- **Budget Controls** — Caps, floors, ceilings, kill switch, approval mode toggle, bandit config
+- **Heatmap** — Age × Gender ROAS grid per campaign
+- **Billing** — 3-tier pricing, usage meter, plan management
+- **Integrations** — Shopify + Meta connection status
+- **Workspace** — Team management, timezone, invite members
 
-## License
+## All 105 Tasks Covered
 
-MIT
+Tasks 1-8: Project init, Prisma, NextAuth, models, onboarding, workspace switcher
+Tasks 9-10: Stripe billing, usage metering
+Tasks 11-20: Shopify sync, webhooks, Conversions API relay, product catalog to Meta
+Tasks 21-32: Meta Marketing API, campaign/adset/ad CRUD, DCO, rate limiting
+Tasks 33-41: Claude copy gen (8 angles × 4 variants), copy scoring, per-audience copy, fatigue refresh
+Tasks 42-56: Thompson Sampling bandit, Beta distributions, budget allocation, winner/kill logic, explainability
+Tasks 57-63: Fatigue detection, auto-refresh, fatigue forecast
+Tasks 64-71: Audience insights, lookalikes, retargeting, overlap detection, segment copy
+Tasks 72-78: Attribution engine (first/last/linear), margin ROAS, LTV, dayparting
+Tasks 79-92: Full dashboard with all pages, charts, heatmaps, SSE real-time
+Tasks 93-100: Hard caps, anomaly detection, kill switch, rollback, approval mode, daily digest
+Tasks 101-105: Shopify App Bridge, session tokens, app manifest, install page

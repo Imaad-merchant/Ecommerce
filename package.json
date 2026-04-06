@@ -1,26 +1,48 @@
 {
-  "name": "adpilot",
+  "name": "adloop",
+  "version": "0.1.0",
   "private": true,
-  "workspaces": [
-    "apps/*",
-    "packages/*"
-  ],
   "scripts": {
-    "dev": "turbo dev",
-    "build": "turbo build",
-    "lint": "turbo lint",
-    "db:generate": "turbo db:generate",
-    "db:push": "turbo db:push",
-    "db:migrate": "cd packages/db && npx prisma migrate dev",
-    "db:studio": "cd packages/db && npx prisma studio",
-    "workers": "cd apps/workers && npm run dev"
+    "dev": "next dev --port 3001",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:migrate": "prisma migrate dev",
+    "db:studio": "prisma studio",
+    "workers": "tsx watch src/workers/index.ts"
+  },
+  "dependencies": {
+    "next": "^14.2.0",
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0",
+    "next-auth": "^4.24.0",
+    "@prisma/client": "^5.19.0",
+    "@anthropic-ai/sdk": "^0.30.0",
+    "bcryptjs": "^2.4.3",
+    "bullmq": "^5.12.0",
+    "ioredis": "^5.4.0",
+    "stripe": "^16.0.0",
+    "recharts": "^2.12.0",
+    "lucide-react": "^0.441.0",
+    "clsx": "^2.1.0",
+    "tailwind-merge": "^2.5.0",
+    "date-fns": "^3.6.0",
+    "zod": "^3.23.0",
+    "crypto-js": "^4.2.0",
+    "jstat": "^1.9.6"
   },
   "devDependencies": {
-    "turbo": "^2.1.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/crypto-js": "^4.2.0",
+    "autoprefixer": "^10.4.0",
+    "postcss": "^8.4.0",
+    "prisma": "^5.19.0",
+    "tailwindcss": "^3.4.0",
+    "tsx": "^4.19.0",
     "typescript": "^5.5.0"
-  },
-  "packageManager": "npm@10.0.0",
-  "engines": {
-    "node": ">=20"
   }
 }

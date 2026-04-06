@@ -1,0 +1,30 @@
+# Task 104: Shopify App Manifest
+[app]
+name = "ADLOOP"
+client_id = ""
+application_url = "https://app.adloop.ai"
+embedded = true
+
+[access_scopes]
+scopes = "read_products,read_orders,write_pixels,read_analytics"
+
+[auth]
+redirect_urls = [
+  "https://app.adloop.ai/api/shopify/callback",
+  "http://localhost:3001/api/shopify/callback"
+]
+
+[webhooks]
+api_version = "2024-10"
+
+  [[webhooks.subscriptions]]
+  topics = ["orders/create", "orders/updated"]
+  uri = "/api/shopify/webhooks"
+
+[app_proxy]
+url = "https://app.adloop.ai"
+subpath = "adloop"
+prefix = "apps"
+
+[pos]
+embedded = false

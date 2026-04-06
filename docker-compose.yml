@@ -1,24 +1,17 @@
 version: '3.8'
-
 services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: adpilot
-      POSTGRES_PASSWORD: adpilot
-      POSTGRES_DB: adpilot
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-
+      POSTGRES_USER: adloop
+      POSTGRES_PASSWORD: adloop
+      POSTGRES_DB: adloop
+    ports: ["5432:5432"]
+    volumes: [postgres_data:/var/lib/postgresql/data]
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-
+    ports: ["6379:6379"]
+    volumes: [redis_data:/data]
 volumes:
   postgres_data:
   redis_data:
